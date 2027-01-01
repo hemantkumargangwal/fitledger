@@ -356,9 +356,11 @@ const Members = () => {
       label: 'Membership Status',
       render: (member) => (
         <span className={`rounded-full px-3 py-1 text-xs font-extrabold uppercase ${
-          member.status === 'active' ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-600'
+          member.status === 'active'
+            ? 'bg-emerald-100 text-emerald-700'
+            : member.status === 'expired' ? 'bg-rose-100 text-rose-700' : 'bg-slate-100 text-slate-600'
         }`}>
-          {member.status === 'active' ? 'Active' : 'Inactive'}
+          {member.status === 'active' ? 'Active' : member.status === 'expired' ? 'Expired' : 'Inactive'}
         </span>
       )
     },
