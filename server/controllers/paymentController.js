@@ -1,4 +1,5 @@
 const Payment = require('../models/Payment');
+const { escapeRegex } = require('../utils/search');
 const Member = require('../models/Member');
 const Gym = require('../models/Gym');
 const { createLog } = require('../services/activityService');
@@ -86,12 +87,12 @@ const getPayments = async (req, res) => {
     if (search?.trim()) {
       const members = await Member.find({
         gymId: req.gymId,
-        name: { $regex: search.trim(), $options: 'i' }
+        name: { $regex: escapeRegex(search), $options: 'i' }
       }).select('_id');
 
       const amount = Number(search);
       query.$or = [
-        { description: { $regex: search.trim(), $options: 'i' } },
+        { description: { $regex: escapeRegex(search), $options: 'i' } },
         { memberId: { $in: members.map((m) => m._id) } }
       ];
 
@@ -325,11 +326,11 @@ const searchPayments = async (req, res) => {
     if (q.trim()) {
       const members = await Member.find({
         gymId: req.gymId,
-        name: { $regex: q.trim(), $options: 'i' }
+        name: { $regex: escapeRegex(q), $options: 'i' }
       }).select('_id');
 
       query.$or = [
-        { description: { $regex: q.trim(), $options: 'i' } },
+        { description: { $regex: escapeRegex(q), $options: 'i' } },
         { memberId: { $in: members.map((m) => m._id) } }
       ];
 

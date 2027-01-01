@@ -1,4 +1,7 @@
 const Member = require('../models/Member');
+const { escapeRegex } = require('../utils/search');
+const { syncMemberStatuses } = require('../services/memberStatusService');
+const { highestCodeNumber, memberCodePrefix } = require('../utils/memberCode');
 const Enrollment = require('../models/Enrollment');
 const Payment = require('../models/Payment');
 const Gym = require('../models/Gym');
@@ -44,14 +47,26 @@ const getMemberPayload = (body) => ({
   }
 });
 
+// Uses an atomic per-gym counter. The old "count + 1" approach reused an
+// existing code after any member was deleted (duplicate member IDs).
 const buildMemberCode = async (gymId) => {
-  const gym = await Gym.findById(gymId).select('gymName').lean();
-  const prefix = cleanString(gym?.gymName)
-    .replace(/[^a-zA-Z0-9]/g, '')
-    .slice(0, 3)
-    .toLowerCase() || 'fit';
-  const count = await Member.countDocuments({ gymId });
-  return `${prefix}${count + 1}`;
+  const gym = await Gym.findById(gymId).select('gymName memberCodeCounter').lean();
+  const prefix = memberCodePrefix(gym?.gymName);
+  if (typeof gym?.memberCodeCounter !== 'number') {
+    const existing = await Member.find({ gymId, memberCode: { $regex: `^${escapeRegex(prefix)}\\d+$`, $options: 'i' } })
+      .select('memberCode')
+      .lean();
+    await Gym.updateOne(
+      { _id: gymId, memberCodeCounter: { $exists: false } },
+      { $set: { memberCodeCounter: highestCodeNumber(existing.map((member) => member.memberCode), prefix) } }
+    );
+  }
+  const updated = await Gym.findOneAndUpdate(
+    { _id: gymId },
+    { $inc: { memberCodeCounter: 1 } },
+    { new: true, projection: { memberCodeCounter: 1 } }
+  ).lean();
+  return `${prefix}${updated.memberCodeCounter}`;
 };
 
 const importReviewResponse = async (session, gymId, mappings) => {
@@ -295,6 +310,8 @@ const addMember = async (req, res) => {
 
 const getMembers = async (req, res) => {
   try {
+    // Keep statuses current so members past their expiry date never show as Active.
+    await syncMemberStatuses(req.gymId);
     const { search, status, page = 1, limit = 10, sortBy = 'createdAt', sortOrder = 'desc' } = req.query;
     
     // Build query
@@ -314,9 +331,9 @@ const getMembers = async (req, res) => {
     
     if (search) {
       query.$or = [
-        { name: { $regex: search, $options: 'i' } },
-        { phone: { $regex: search, $options: 'i' } },
-        { email: { $regex: search, $options: 'i' } }
+        { name: { $regex: escapeRegex(search), $options: 'i' } },
+        { phone: { $regex: escapeRegex(search), $options: 'i' } },
+        { email: { $regex: escapeRegex(search), $options: 'i' } }
       ];
     }
 
@@ -347,19 +364,11 @@ const getMembers = async (req, res) => {
 /** Sync member status (active/expired) based on expiryDate. Call periodically or on demand. */
 const syncMemberStatus = async (req, res) => {
   try {
-    const now = new Date();
-    const result = await Member.updateMany(
-      { gymId: req.gymId, expiryDate: { $lt: now }, status: 'active' },
-      { $set: { status: 'expired' } }
-    );
-    const expiredToActive = await Member.updateMany(
-      { gymId: req.gymId, expiryDate: { $gte: now }, status: 'expired' },
-      { $set: { status: 'active' } }
-    );
+    const { expiredCount, reactivatedCount } = await syncMemberStatuses(req.gymId);
     res.json({
       message: 'Status synced',
-      expiredCount: result.modifiedCount,
-      reactivatedCount: expiredToActive.modifiedCount
+      expiredCount,
+      reactivatedCount
     });
   } catch (error) {
     console.error('Sync status error:', error);
@@ -417,9 +426,9 @@ const searchMembers = async (req, res) => {
 
     if (q.trim()) {
       query.$or = [
-        { name: { $regex: q.trim(), $options: 'i' } },
-        { phone: { $regex: q.trim(), $options: 'i' } },
-        { email: { $regex: q.trim(), $options: 'i' } }
+        { name: { $regex: escapeRegex(q), $options: 'i' } },
+        { phone: { $regex: escapeRegex(q), $options: 'i' } },
+        { email: { $regex: escapeRegex(q), $options: 'i' } }
       ];
     }
 

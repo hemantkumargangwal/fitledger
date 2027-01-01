@@ -11,5 +11,11 @@
       "VITE_API_URL": "https://fitledger-6pvt.onrender.com/api",
       "VITE_SITE_URL": "https://fitsaarthi.brainstacks.in"
     }
-  }
+  },
+  "rewrites": [
+    {
+      "source": "/(.*)",
+      "destination": "/index.html"
+    }
+  ]
 }

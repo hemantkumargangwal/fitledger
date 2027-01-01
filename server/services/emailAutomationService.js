@@ -2,6 +2,7 @@ const EmailLog = require('../models/EmailLog');
 const Gym = require('../models/Gym');
 const Member = require('../models/Member');
 const { sendMsg91TemplateEmail } = require('./emailService');
+const { syncMemberStatuses } = require('./memberStatusService');
 
 const EMAIL_EVENTS = Object.freeze({
   ENQUIRY: 'ENQUIRY',
@@ -109,8 +110,20 @@ const sendEmailEventNow = async (context) => {
   return { ...attempt, log: await deliverEmailLog(attempt.log) };
 };
 
-const retryFailedEmailLogs = async () => {
-  const logs = await EmailLog.find({ status: 'failed', attempts: { $lt: 3 } }).sort({ updatedAt: 1 }).limit(100);
+const STUCK_PENDING_MS = 15 * 60 * 1000;
+
+// Failed sends, plus sends left "pending" for 15+ minutes because the process
+// stopped before delivery finished (previously these were never retried).
+const retryableLogFilter = (now = new Date()) => ({
+  attempts: { $lt: 3 },
+  $or: [
+    { status: 'failed' },
+    { status: 'pending', updatedAt: { $lt: new Date(now.getTime() - STUCK_PENDING_MS) } },
+  ],
+});
+
+const retryFailedEmailLogs = async (now = new Date()) => {
+  const logs = await EmailLog.find(retryableLogFilter(now)).sort({ updatedAt: 1 }).limit(100);
   await Promise.all(logs.map((log) => deliverEmailLog(log)));
   return logs.length;
 };
@@ -138,7 +151,9 @@ const runExpiryReminderJob = async (now = new Date()) => {
       }
     }
   }
-  await retryFailedEmailLogs();
+  await retryFailedEmailLogs(now);
+  // Runs after reminders so "expires today" members are still active above.
+  await syncMemberStatuses(undefined, now).catch((error) => console.error('Member status sync failed:', error.message));
   return queued;
 };
 
@@ -148,4 +163,4 @@ const startExpiryReminderScheduler = () => {
   return setInterval(run, 6 * 60 * 60 * 1000);
 };
 
-module.exports = { EMAIL_EVENTS, buildVariables, membershipPeriodKey, queueEmailEvent, sendEmailEventNow, deliverEmailLog, runExpiryReminderJob, startExpiryReminderScheduler };
+module.exports = { EMAIL_EVENTS, retryableLogFilter, buildVariables, membershipPeriodKey, queueEmailEvent, sendEmailEventNow, deliverEmailLog, runExpiryReminderJob, startExpiryReminderScheduler };
