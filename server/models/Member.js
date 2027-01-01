@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const { startOfToday } = require('../utils/startOfToday');
 
 const bodyStatsSchema = new mongoose.Schema({
   height: { type: String, trim: true },
@@ -144,7 +145,7 @@ memberSchema.pre('save', function(next) {
   // Update status based on expiry date
   if (!this.membershipAssignment && !this.planDuration) {
     this.status = 'inactive';
-  } else if (this.expiryDate && this.expiryDate < new Date()) {
+  } else if (this.expiryDate && this.expiryDate < startOfToday()) {
     this.status = 'expired';
   } else {
     this.status = 'active';
