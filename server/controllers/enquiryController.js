@@ -1,4 +1,5 @@
 const Enquiry = require('../models/Enquiry');
+const { escapeRegex } = require('../utils/search');
 const Gym = require('../models/Gym');
 const { EMAIL_EVENTS, queueEmailEvent, sendEmailEventNow } = require('../services/emailAutomationService');
 
@@ -55,7 +56,7 @@ const getEnquiries = async (req, res) => {
     if (status && status !== 'all') query.status = status;
     if (search) {
       query.$or = ['name', 'mobile', 'email'].map((field) => ({
-        [field]: { $regex: search, $options: 'i' }
+        [field]: { $regex: escapeRegex(search), $options: 'i' }
       }));
     }
     const enquiries = await Enquiry.find(query).sort({ enquiryDate: -1, createdAt: -1 });
@@ -104,6 +105,10 @@ const updateEnquiryStatus = async (req, res) => {
   }
 };
 
+// One follow-up per enquiry per minute: blocks double clicks but lets the
+// owner send a later follow-up, or retry after a failed send.
+const followUpDedupeKey = (enquiryId, now = Date.now()) => `${EMAIL_EVENTS.ENQUIRY_FOLLOWUP}:${enquiryId}:${Math.floor(now / 60000)}`;
+
 const sendEnquiryEmail = async (req, res) => {
   try {
     const enquiry = await Enquiry.findOne({ _id: req.params.id, gymId: req.gymId }).lean();
@@ -117,10 +122,10 @@ const sendEnquiryEmail = async (req, res) => {
       gym,
       enquiry,
       recipient: enquiry,
-      dedupeKey: `${EMAIL_EVENTS.ENQUIRY_FOLLOWUP}:${enquiry._id}`,
+      dedupeKey: followUpDedupeKey(enquiry._id),
     });
     if (result.skipped) return res.status(400).json({ message: 'This enquiry does not have an email address' });
-    if (result.duplicate) return res.status(409).json({ message: 'A follow-up email has already been requested for this enquiry.' });
+    if (result.duplicate) return res.status(409).json({ message: 'A follow-up email was just sent for this enquiry. Please wait a minute before sending another.' });
     if (result.log.status !== 'sent') return res.status(502).json({ message: 'Enquiry follow-up email could not be sent.' });
     return res.json({ message: 'Enquiry follow-up email sent successfully' });
   } catch (error) {
@@ -140,4 +145,4 @@ const deleteEnquiry = async (req, res) => {
   }
 };
 
-module.exports = { createEnquiry, getEnquiries, updateEnquiry, updateEnquiryStatus, sendEnquiryEmail, deleteEnquiry };
+module.exports = { followUpDedupeKey, createEnquiry, getEnquiries, updateEnquiry, updateEnquiryStatus, sendEnquiryEmail, deleteEnquiry };

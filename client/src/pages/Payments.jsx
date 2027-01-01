@@ -69,7 +69,8 @@ const Payments = () => {
       setPayments(res.payments || []);
       setTotal(res.total ?? 0);
       setTotalPages(res.totalPages ?? 0);
-    } catch {
+    } catch (error) {
+      window.toast?.({ type: 'error', title: 'Could not load payments', message: error.response?.data?.message || 'Please try again.' });
       setPayments([]);
       setTotal(0);
       setTotalPages(0);

@@ -55,6 +55,10 @@ const gymSchema = new mongoose.Schema({
       return trialEndsAt;
     }
   },
+  // Last member code number handed out; see buildMemberCode.
+  memberCodeCounter: {
+    type: Number
+  },
   trialDurationDays: {
     type: Number,
     default: 30

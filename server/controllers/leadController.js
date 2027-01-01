@@ -1,11 +1,12 @@
 const Lead = require('../models/Lead');
+const { escapeRegex } = require('../utils/search');
 const { AppError } = require('../utils/errorHandler');
 
 const getLeads = async (req, res) => {
   const { status, search } = req.query;
   const filter = { gymId: req.gymId };
   if (status && status !== 'All') filter.status = status;
-  if (search) filter.$or = ['name', 'phone', 'email'].map((field) => ({ [field]: { $regex: search, $options: 'i' } }));
+  if (search) filter.$or = ['name', 'phone', 'email'].map((field) => ({ [field]: { $regex: escapeRegex(search), $options: 'i' } }));
   const leads = await Lead.find(filter).sort({ updatedAt: -1 });
   res.json({ leads });
 };
